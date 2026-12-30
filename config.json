@@ -1,0 +1,10 @@
+{
+    "font": "Segoe UI",
+    "font_size": 10,
+    "default_color": "yellow",
+    "default_alpha": 0.95,
+    "always_on_top": true,
+    "autosave_delay_ms": 300,
+    "periodic_autosave_ms": 30000,
+    "show_datetime": true
+}

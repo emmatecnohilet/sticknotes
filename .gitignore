@@ -1,0 +1,15 @@
+# Datos locales del usuario
+notes.json
+notes.bak.json
+
+# Logs locales
+*.log
+
+# Artefactos de Python y PyInstaller
+__pycache__/
+*.py[cod]
+build/
+dist/
+
+# Scripts temporales del agente
+scripts_agente/
