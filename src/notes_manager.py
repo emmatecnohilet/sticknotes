@@ -1,9 +1,20 @@
-import tkinter as tk
-from tkinter import messagebox
 from typing import Any, Callable, Dict, List
 
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont, QTextDocumentFragment
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
-class NotesManagerWindow(tk.Toplevel):
+
+class NotesManagerWindow(QWidget):
     """Ventana para administrar todas las notas (abiertas y guardadas) y eliminar múltiples a la vez."""
 
     def __init__(
@@ -21,113 +32,87 @@ class NotesManagerWindow(tk.Toplevel):
         self.font_family = font_family
         self.font_size = font_size
 
-        self.title("Administrador de Notas")
-        self.geometry("460x380")
-        self.minsize(380, 300)
-        self.attributes("-topmost", True)
+        self.setWindowTitle("Administrador de Notas")
+        self.resize(460, 380)
+        self.setMinimumSize(380, 300)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowStaysOnTopHint)
 
         self._note_ids: List[int] = []
         self._setup_ui()
         self.refresh_list()
+        self.show()
 
     def _setup_ui(self) -> None:
         """Construye la interfaz del administrador de notas."""
-        header = tk.Label(
-            self,
-            text="Selecciona una o varias notas (Ctrl / Shift + clic):",
-            font=(self.font_family, self.font_size, "bold"),
-            anchor="w",
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(8)
+
+        header = QLabel("Selecciona una o varias notas (Ctrl / Shift + clic):", self)
+        header.setFont(QFont(self.font_family, self.font_size, QFont.Bold))
+        layout.addWidget(header)
+
+        self.listbox = QListWidget(self)
+        self.listbox.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.listbox.setFont(QFont(self.font_family, self.font_size))
+        layout.addWidget(self.listbox, 1)
+
+        sel_layout = QHBoxLayout()
+        btn_all = QPushButton("Seleccionar todas", self)
+        btn_all.clicked.connect(self.listbox.selectAll)
+        sel_layout.addWidget(btn_all)
+
+        btn_none = QPushButton("Deseleccionar", self)
+        btn_none.clicked.connect(self.listbox.clearSelection)
+        sel_layout.addWidget(btn_none)
+        sel_layout.addStretch()
+        layout.addLayout(sel_layout)
+
+        btn_layout = QHBoxLayout()
+        btn_restore = QPushButton("Abrir / Recuperar", self)
+        btn_restore.clicked.connect(self._restore_selected)
+        btn_layout.addWidget(btn_restore)
+
+        btn_delete = QPushButton("Eliminar seleccionadas", self)
+        btn_delete.setStyleSheet(
+            "QPushButton { background-color: #E53935; color: white; font-weight: bold; padding: 6px 12px; }"
+            "QPushButton:hover { background-color: #C62828; }"
         )
-        header.pack(fill=tk.X, padx=12, pady=(10, 4))
+        btn_delete.clicked.connect(self._delete_selected)
+        btn_layout.addWidget(btn_delete)
 
-        list_frame = tk.Frame(self)
-        list_frame.pack(fill=tk.BOTH, expand=True, padx=12, pady=4)
-
-        scrollbar = tk.Scrollbar(list_frame, orient=tk.VERTICAL)
-        self.listbox = tk.Listbox(
-            list_frame,
-            selectmode=tk.EXTENDED,
-            font=(self.font_family, self.font_size),
-            yscrollcommand=scrollbar.set,
-            activestyle="none",
-        )
-        scrollbar.config(command=self.listbox.yview)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        self.listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-
-        # Barra de botones de selección rápida
-        sel_frame = tk.Frame(self)
-        sel_frame.pack(fill=tk.X, padx=12, pady=(4, 2))
-
-        tk.Button(
-            sel_frame,
-            text="Seleccionar todas",
-            font=(self.font_family, self.font_size - 1),
-            command=lambda: self.listbox.select_set(0, tk.END),
-        ).pack(side=tk.LEFT, padx=(0, 6))
-
-        tk.Button(
-            sel_frame,
-            text="Deseleccionar",
-            font=(self.font_family, self.font_size - 1),
-            command=lambda: self.listbox.selection_clear(0, tk.END),
-        ).pack(side=tk.LEFT)
-
-        # Barra de acciones principales
-        btn_frame = tk.Frame(self)
-        btn_frame.pack(fill=tk.X, padx=12, pady=(6, 12))
-
-        tk.Button(
-            btn_frame,
-            text="Abrir / Recuperar",
-            font=(self.font_family, self.font_size),
-            command=self._restore_selected,
-        ).pack(side=tk.LEFT, padx=(0, 6))
-
-        tk.Button(
-            btn_frame,
-            text="Eliminar seleccionadas",
-            font=(self.font_family, self.font_size, "bold"),
-            bg="#E53935",
-            fg="white",
-            activebackground="#C62828",
-            activeforeground="white",
-            command=self._delete_selected,
-        ).pack(side=tk.LEFT)
-
-        tk.Button(
-            btn_frame,
-            text="Cerrar",
-            font=(self.font_family, self.font_size),
-            command=self.destroy,
-        ).pack(side=tk.RIGHT)
+        btn_layout.addStretch()
+        btn_close = QPushButton("Cerrar", self)
+        btn_close.clicked.connect(self.close)
+        btn_layout.addWidget(btn_close)
+        layout.addLayout(btn_layout)
 
     def refresh_list(self) -> None:
         """Recarga la lista de notas abiertas y guardadas."""
-        self.listbox.delete(0, tk.END)
+        self.listbox.clear()
         self._note_ids.clear()
 
-        notes = self.get_all_notes_callback()
-        for note in notes:
+        for note in self.get_all_notes_callback():
             nid = note.get("id")
             if nid is None:
                 continue
             status = "Guardada" if note.get("archived", False) else "Abierta"
             title = note.get("title", f"Nota #{nid}")
-            preview = note.get("text", "").replace("\n", " ").strip()
+            raw_text = note.get("text", "")
+            if raw_text.lstrip().startswith(("<!DOCTYPE", "<html")):
+                raw_text = QTextDocumentFragment.fromHtml(raw_text).toPlainText()
+            preview = raw_text.replace("\n", " ").strip()
             if len(preview) > 35:
                 preview = preview[:35] + "..."
             label = f"[{status}] {title}" + (f" — {preview}" if preview else "")
-            self.listbox.insert(tk.END, label)
+            self.listbox.addItem(label)
             self._note_ids.append(nid)
 
     def _get_selected_ids(self) -> List[int]:
         """Devuelve los IDs de las notas seleccionadas en la lista."""
-        indices = self.listbox.curselection()
-        return [self._note_ids[i] for i in indices if i < len(self._note_ids)]
+        return [self._note_ids[idx.row()] for idx in self.listbox.selectedIndexes() if idx.row() < len(self._note_ids)]
 
     def _restore_selected(self) -> None:
-        """Abre las notas guardadas seleccionadas."""
         selected_ids = self._get_selected_ids()
         if not selected_ids:
             return
@@ -136,18 +121,19 @@ class NotesManagerWindow(tk.Toplevel):
         self.refresh_list()
 
     def _delete_selected(self) -> None:
-        """Elimina definitivamente las notas seleccionadas previa confirmación."""
         selected_ids = self._get_selected_ids()
         if not selected_ids:
-            messagebox.showinfo("Administrador de Notas", "Selecciona al menos una nota para eliminar.", parent=self)
+            QMessageBox.information(self, "Administrador de Notas", "Selecciona al menos una nota para eliminar.")
             return
 
-        confirm = messagebox.askyesno(
+        reply = QMessageBox.question(
+            self,
             "Confirmar eliminación",
             f"¿Eliminar definitivamente {len(selected_ids)} nota(s) seleccionada(s)? Esta acción no se puede deshacer.",
-            parent=self,
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
         )
-        if confirm:
+        if reply == QMessageBox.Yes:
             self.on_delete_multiple_callback(selected_ids)
-            if self.winfo_exists():
+            if self.isVisible():
                 self.refresh_list()
