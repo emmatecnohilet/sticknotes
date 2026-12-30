@@ -1,6 +1,16 @@
 -- Registro de Cambios: Sticky Notes para Windows 10/11
 -- Los cambios más recientes deben agregarse al principio del archivo.
 
+-- Fecha: 30/12/2026 09:42
+-- Detalle: Migración completa de la interfaz de Tkinter a PySide6. Permite escribir directamente sobre la imagen de fondo (QTextEdit transparente sobre QPainter), selector independiente de color de fondo del texto ("Color de fondo del texto"), presencia nativa en barra de tareas sin hacks de ctypes, y actualización de requirements.txt y .github/workflows/release.yml para compilar el ejecutable en GitHub Actions.
+-- Archivos:
+--   cambios.sql
+--   requirements.txt
+--   .github/workflows/release.yml
+--   src/app.py
+--   src/note_window.py
+--   src/notes_manager.py
+
 -- Fecha: 30/12/2026 09:06
 -- Detalle: Inversión de la escala en el submenú Transparencia de NoteWindow: 0% corresponde a completamente sólido (alpha=1.0) y 100% a muy transparente (alpha=0.10 para mantener visibilidad e interacción).
 -- Archivos:
