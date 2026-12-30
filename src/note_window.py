@@ -37,6 +37,8 @@ from PySide6.QtWidgets import (
 )
 
 from src.drawing_canvas import DrawingCanvas
+from src.snake_game import SnakeGameWindow
+from src.tetris_game import TetrisGameWindow
 
 
 class NoteWindow(QWidget):
@@ -177,6 +179,13 @@ class NoteWindow(QWidget):
         title_layout.addStretch()
 
         btn_font = QFont(self.font_family, max(8, self.font_size - 1))
+
+        self.btn_game = QPushButton("🎮", self.title_bar)
+        self.btn_game.setFont(btn_font)
+        self.btn_game.setFixedSize(28, 28)
+        self.btn_game.setToolTip("Minijuegos")
+        self.btn_game.clicked.connect(self._show_games_menu)
+        title_layout.addWidget(self.btn_game)
 
         self.btn_format = QPushButton("Aa", self.title_bar)
         self.btn_format.setFont(btn_font)
@@ -898,6 +907,26 @@ class NoteWindow(QWidget):
         painter.drawRoundedRect(-6, -3, 12, 6, 1.5, 1.5)
         painter.end()
         return QIcon(pixmap)
+
+    def _show_games_menu(self) -> None:
+        menu = QMenu(self)
+        menu.addAction("🐍 Viborita", self._open_snake_game)
+        menu.addAction("🧱 Tetris", self._open_tetris_game)
+        menu.exec(self.btn_game.mapToGlobal(QPoint(0, self.btn_game.height())))
+
+    def _open_snake_game(self) -> None:
+        if not hasattr(self, "_snake_window") or self._snake_window is None:
+            self._snake_window = SnakeGameWindow(self)
+        self._snake_window.show()
+        self._snake_window.raise_()
+        self._snake_window.activateWindow()
+
+    def _open_tetris_game(self) -> None:
+        if not hasattr(self, "_tetris_window") or self._tetris_window is None:
+            self._tetris_window = TetrisGameWindow(self)
+        self._tetris_window.show()
+        self._tetris_window.raise_()
+        self._tetris_window.activateWindow()
 
     def _toggle_format_bar(self) -> None:
         visible = not self.format_bar.isVisible()
