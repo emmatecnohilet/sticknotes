@@ -1,5 +1,6 @@
 import os
 import time
+import unicodedata
 from typing import Any, Callable, Dict, List, Optional
 
 from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer
@@ -20,16 +21,22 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFontComboBox,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMenu,
     QMessageBox,
     QPushButton,
+    QScrollArea,
+    QSplitter,
     QTextEdit,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
+
+from src.drawing_canvas import DrawingCanvas
 
 
 class NoteWindow(QWidget):
@@ -95,6 +102,7 @@ class NoteWindow(QWidget):
         self.alpha: float = float(data.get("alpha", 0.95))
         self.topmost: bool = bool(data.get("topmost", True))
         self.initial_text: str = data.get("text", "")
+        self.initial_drawing: str = data.get("drawing", "")
         self.bg_image_path: str = data.get("bg_image", "")
         self.text_bg_color: Optional[str] = data.get("text_bg_color", None)
         self.show_datetime: bool = show_datetime
@@ -323,6 +331,21 @@ class NoteWindow(QWidget):
         self.btn_clear_format.clicked.connect(self._clear_text_format)
         format_layout.addWidget(self.btn_clear_format)
 
+        self.btn_emoji = QPushButton("😊", self.format_bar)
+        self.btn_emoji.setFixedSize(26, 24)
+        self.btn_emoji.setFont(QFont(self.font_family, 10))
+        self.btn_emoji.setToolTip("Insertar emoticono")
+        self.btn_emoji.clicked.connect(self._show_emoji_picker)
+        format_layout.addWidget(self.btn_emoji)
+
+        self.btn_draw = QPushButton("✏️", self.format_bar)
+        self.btn_draw.setCheckable(True)
+        self.btn_draw.setFixedSize(26, 24)
+        self.btn_draw.setFont(QFont(self.font_family, 10))
+        self.btn_draw.setToolTip("Dibujar en la nota")
+        self.btn_draw.clicked.connect(self._toggle_drawing_panel)
+        format_layout.addWidget(self.btn_draw)
+
         format_layout.addStretch()
         self.format_bar.hide()
         main_layout.addWidget(self.format_bar)
@@ -341,7 +364,71 @@ class NoteWindow(QWidget):
         self.editor.customContextMenuRequested.connect(
             lambda pos: self._show_context_menu(self.editor.mapToGlobal(pos))
         )
-        main_layout.addWidget(self.editor, 1)
+        self.content_splitter = QSplitter(Qt.Vertical, self)
+        self.content_splitter.setHandleWidth(5)
+        self.content_splitter.setStyleSheet(
+            "QSplitter::handle { background-color: rgba(0, 0, 0, 0.12); }"
+            "QSplitter::handle:hover { background-color: rgba(0, 0, 0, 0.28); }"
+        )
+        self.content_splitter.addWidget(self.editor)
+
+        # Panel de dibujo a mano alzada (oculto por defecto salvo que tenga dibujo)
+        self.drawing_panel = QFrame(self)
+        self.drawing_panel.setStyleSheet(
+            "QFrame { background-color: rgba(255, 255, 255, 0.45); "
+            "border-top: 1px dashed rgba(0, 0, 0, 0.18); }"
+        )
+        draw_panel_layout = QVBoxLayout(self.drawing_panel)
+        draw_panel_layout.setContentsMargins(6, 4, 6, 4)
+        draw_panel_layout.setSpacing(2)
+
+        draw_tools = QHBoxLayout()
+        draw_tools.setContentsMargins(0, 0, 0, 0)
+        draw_tools.setSpacing(4)
+
+        self.btn_pen_color = QPushButton("🎨 Lápiz", self.drawing_panel)
+        self.btn_pen_color.setFixedHeight(22)
+        self.btn_pen_color.setToolTip("Color del lápiz")
+        self.btn_pen_color.clicked.connect(self._choose_pen_color)
+        draw_tools.addWidget(self.btn_pen_color)
+
+        self.pen_width_combo = QComboBox(self.drawing_panel)
+        self.pen_width_combo.addItems(["2 px", "4 px", "8 px"])
+        self.pen_width_combo.setCurrentIndex(0)
+        self.pen_width_combo.setFixedHeight(22)
+        self.pen_width_combo.setToolTip("Grosor del lápiz")
+        self.pen_width_combo.currentTextChanged.connect(
+            lambda txt: self.drawing_canvas.set_pen_width(int(txt.split()[0]))
+        )
+        draw_tools.addWidget(self.pen_width_combo)
+
+        draw_tools.addStretch()
+
+        self.btn_clear_drawing = QPushButton("🗑️", self.drawing_panel)
+        self.btn_clear_drawing.setFixedSize(24, 22)
+        self.btn_clear_drawing.setToolTip("Borrar dibujo")
+        self.btn_clear_drawing.clicked.connect(lambda: self.drawing_canvas.clear_canvas())
+        draw_tools.addWidget(self.btn_clear_drawing)
+
+        draw_panel_layout.addLayout(draw_tools)
+
+        self.drawing_canvas = DrawingCanvas(
+            self.drawing_panel, on_draw_callback=self._trigger_autosave
+        )
+        draw_panel_layout.addWidget(self.drawing_canvas)
+
+        if self.initial_drawing:
+            self.drawing_canvas.from_base64(self.initial_drawing)
+            self.drawing_panel.show()
+            self.btn_draw.setChecked(True)
+        else:
+            self.drawing_panel.hide()
+
+        self.drawing_panel.setMinimumHeight(80)
+        self.content_splitter.addWidget(self.drawing_panel)
+        self.content_splitter.setStretchFactor(0, 2)
+        self.content_splitter.setStretchFactor(1, 1)
+        main_layout.addWidget(self.content_splitter, 1)
 
         # Pie discreto de estado de guardado
         self.footer_frame = QFrame(self)
@@ -445,8 +532,17 @@ class NoteWindow(QWidget):
                 border: 1px solid {scheme["text"]};
             }}
             QComboBox::drop-down {{
-                border: none;
-                width: 16px;
+                subcontrol-origin: padding;
+                subcontrol-position: top right;
+                width: 18px;
+                border-left: 1px solid rgba(0, 0, 0, 0.12);
+            }}
+            QComboBox::down-arrow {{
+                width: 0;
+                height: 0;
+                border-left: 4px solid transparent;
+                border-right: 4px solid transparent;
+                border-top: 5px solid {scheme["text"]};
             }}
         """)
         self.update()
@@ -497,6 +593,7 @@ class NoteWindow(QWidget):
             "alpha": self.alpha,
             "topmost": self.topmost,
             "text": self.editor.toHtml(),
+            "drawing": self.drawing_canvas.to_base64(),
             "archived": self.archived,
             "bg_image": self.bg_image_path,
             "text_bg_color": self.text_bg_color,
@@ -806,6 +903,159 @@ class NoteWindow(QWidget):
         visible = not self.format_bar.isVisible()
         self.format_bar.setVisible(visible)
         self.btn_format.setChecked(visible)
+
+    def _toggle_drawing_panel(self) -> None:
+        visible = not self.drawing_panel.isVisible()
+        self.drawing_panel.setVisible(visible)
+        self.btn_draw.setChecked(visible)
+
+    def _choose_pen_color(self) -> None:
+        color = QColorDialog.getColor(
+            self.drawing_canvas.get_pen_color(), self, "Seleccionar color del lápiz"
+        )
+        if color.isValid():
+            self.drawing_canvas.set_pen_color(color)
+
+    def _show_emoji_picker(self) -> None:
+        emojis: List[str] = []
+        ranges = [
+            (0x1F600, 0x1F64F),  # Emoticonos
+            (0x1F910, 0x1F976),  # Caras y gestos adicionales
+            (0x1F440, 0x1F4AF),  # Manos, personas, símbolos
+            (0x1F300, 0x1F3AD),  # Clima, naturaleza, comida, actividades
+            (0x1F4B0, 0x1F53D),  # Objetos, oficina, símbolos
+            (0x1F680, 0x1F6C5),  # Transporte y lugares
+        ]
+        for start, end in ranges:
+            for code in range(start, end + 1):
+                emojis.append(chr(code))
+                if len(emojis) >= 500:
+                    break
+            if len(emojis) >= 500:
+                break
+
+        lang_maps = {
+            "Español (AR)": {
+                "feliz": "grin smile happy", "alegre": "grin smile", "risa": "joy laugh",
+                "amor": "heart love", "corazon": "heart", "corazón": "heart",
+                "fuego": "fire", "estrella": "star", "sol": "sun", "luna": "moon",
+                "casa": "house home", "auto": "car automobile", "bondi": "bus",
+                "bici": "bicycle", "cafe": "coffee", "café": "coffee", "mate": "mate beverage",
+                "birra": "beer", "cerveza": "beer", "libro": "book", "reloj": "clock",
+                "mano": "hand", "bien": "thumbs up", "ok": "thumbs up ok",
+                "mal": "thumbs down", "triste": "cry sad", "enojado": "angry",
+                "fiesta": "party", "cohete": "rocket", "idea": "bulb",
+                "dinero": "money dollar", "guita": "money dollar", "plata": "money dollar",
+                "musica": "music note", "música": "music note", "comida": "food",
+                "agua": "water", "flor": "flower", "lluvia": "rain", "nieve": "snow",
+                "avion": "airplane", "avión": "airplane", "compu": "computer laptop",
+                "laburo": "briefcase computer", "celu": "phone mobile",
+                "llave": "key", "candado": "lock", "campana": "bell",
+            },
+            "English": {},
+            "Português": {
+                "feliz": "grin smile happy", "riso": "joy laugh", "amor": "heart love",
+                "coracao": "heart", "coração": "heart", "fogo": "fire",
+                "estrela": "star", "sol": "sun", "lua": "moon", "casa": "house home",
+                "carro": "car automobile", "cafe": "coffee", "café": "coffee",
+                "livro": "book", "relogio": "clock", "relógio": "clock",
+                "mao": "hand", "mão": "hand", "triste": "cry sad",
+                "festa": "party", "foguete": "rocket", "ideia": "bulb",
+                "dinheiro": "money dollar", "musica": "music note", "música": "music note",
+                "agua": "water", "água": "water", "flor": "flower",
+            },
+        }
+        placeholders = {
+            "Español (AR)": "Buscar emoji (ej: feliz, mate, fuego)...",
+            "English": "Search emoji (e.g. smile, heart, fire)...",
+            "Português": "Buscar emoji (ex: feliz, fogo, amor)...",
+        }
+
+        menu = QMenu(self)
+        wrapper = QWidget(menu)
+        wrapper_layout = QVBoxLayout(wrapper)
+        wrapper_layout.setContentsMargins(6, 6, 6, 6)
+        wrapper_layout.setSpacing(4)
+
+        top_bar = QHBoxLayout()
+        top_bar.setContentsMargins(0, 0, 0, 0)
+        top_bar.setSpacing(4)
+
+        search_input = QLineEdit(wrapper)
+        search_input.setPlaceholderText(placeholders["Español (AR)"])
+        search_input.setClearButtonEnabled(True)
+        top_bar.addWidget(search_input, 1)
+
+        lang_combo = QComboBox(wrapper)
+        lang_combo.addItems(["Español (AR)", "English", "Português"])
+        lang_combo.setCurrentText("Español (AR)")
+        lang_combo.setToolTip("Idioma del buscador")
+        top_bar.addWidget(lang_combo)
+
+        wrapper_layout.addLayout(top_bar)
+
+        scroll = QScrollArea(wrapper)
+        scroll.setWidgetResizable(True)
+        scroll.setFixedSize(280, 230)
+        scroll.setFrameShape(QFrame.NoFrame)
+
+        container = QWidget()
+        grid = QGridLayout(container)
+        grid.setContentsMargins(2, 2, 2, 2)
+        grid.setSpacing(2)
+
+        emoji_buttons: List[tuple] = []
+        for idx, emoji in enumerate(emojis):
+            name = unicodedata.name(emoji, "").lower()
+            btn = QPushButton(emoji, container)
+            btn.setFixedSize(28, 28)
+            btn.setToolTip(name.title() if name else emoji)
+            btn.setStyleSheet(
+                "QPushButton { border: none; border-radius: 4px; font-size: 14px; }"
+                "QPushButton:hover { background-color: rgba(0, 0, 0, 0.1); }"
+            )
+            btn.clicked.connect(lambda _=False, e=emoji, m=menu: self._insert_emoji(e, m))
+            grid.addWidget(btn, idx // 8, idx % 8)
+            emoji_buttons.append((btn, name))
+
+        def _filter_emojis(text: str) -> None:
+            query = text.strip().lower()
+            current_lang = lang_combo.currentText()
+            lang_dict = lang_maps.get(current_lang, {})
+            terms = query.split() if query else []
+            if query:
+                for k, v in lang_dict.items():
+                    if query in k or k in query:
+                        terms.extend(v.split())
+            visible_idx = 0
+            for btn, name in emoji_buttons:
+                match = not terms or any(t in name for t in terms)
+                btn.setVisible(match)
+                if match:
+                    grid.addWidget(btn, visible_idx // 8, visible_idx % 8)
+                    visible_idx += 1
+
+        def _on_lang_changed(lang: str) -> None:
+            search_input.setPlaceholderText(placeholders.get(lang, placeholders["Español (AR)"]))
+            _filter_emojis(search_input.text())
+
+        search_input.textChanged.connect(_filter_emojis)
+        lang_combo.currentTextChanged.connect(_on_lang_changed)
+
+        scroll.setWidget(container)
+        wrapper_layout.addWidget(scroll)
+
+        action = QWidgetAction(menu)
+        action.setDefaultWidget(wrapper)
+        menu.addAction(action)
+        search_input.setFocus()
+        menu.exec(self.btn_emoji.mapToGlobal(QPoint(0, self.btn_emoji.height())))
+
+    def _insert_emoji(self, emoji: str, menu: QMenu) -> None:
+        menu.close()
+        self.editor.insertPlainText(emoji)
+        self.editor.setFocus()
+        self._trigger_autosave()
 
     def _merge_char_format(self, fmt: QTextCharFormat) -> None:
         """Aplica un formato de carácter a la selección actual o al cursor."""
